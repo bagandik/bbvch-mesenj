@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SimpleChat - Serverless Messenger</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://unpkg.com/peerjs@1.5.1/dist/peerjs.min.js"></script>
+    <style>
+        .chat-message {
+            animation: slideIn 0.3s ease-out;
+        }
+        
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateX(-20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+        
+        .typing-indicator::after {
+            content: '...';
+            animation: typing 1.4s infinite;
+        }
+        
+        @keyframes typing {
+            0%, 60%, 100% {
+                opacity: 0.2;
+            }
+            30% {
+                opacity: 1;
+            }
+        }
+        
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        
+        ::-webkit-scrollbar-track {
+            background: #1f2937;
+        }
+        
+        ::-webkit-scrollbar-thumb {
+            background: #4b5563;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white h-screen overflow-hidden">
+    <!-- Login Screen -->
+    <div id="loginScreen" class="h-full flex items-center justify-center bg-gradient-to-br from-purple-900 via-gray-900 to-blue-900">
+        <div class="bg-gray-800/90 backdrop-blur p-8 rounded-2xl shadow-2xl w-96 border border-gray-700">
+            <div class="text-center mb-8">
+                <div class="mb-4">
+                    <svg class="w-20 h-20 mx-auto text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path>
+                    </svg>
+                </div>
+                <h1 class="text-3xl font-bold text-white mb-2">SimpleChat</h1>
+                <p class="text-gray-400 text-sm">Serverless P2P Messenger</p>
+            </div>
+            
+            <input 
+                type="text" 
+                id="nicknameInput" 
+                placeholder="Nickname kiriting..."
+                class="w-full p-4 bg-gray-700/50 border border-gray-600 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:border-purple-500 focus:ring-2 focus:ring-purple-500/50 transition-all"
+                maxlength="20"
+            >
+            
+            <button 
+                id="loginBtn"
+                class="w-full mt-4 py-3 bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 rounded-lg font-semibold transition-all transform hover:scale-105 active:scale-95"
+            >
+                Kirish
+            </button>
+            
+            <div class="mt-6 text-center text-xs text-gray-500">
+                <p>💡 Maslahat: Do'stingiz bilan bir xil ID orqali bog'laning</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Chat Screen -->
+    <div id="chatScreen" class="hidden h-full flex flex-col">
+        <!-- Header -->
+        <div class="bg-gray-800 border-b border-gray-700 px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="w-10 h-10 bg-gradient-to-br from-purple-500 to-blue-500 rounded-full flex items-center justify-center font-bold">
+                    <span id="userAvatar">U</span>
+                </div>
+                <div>
+                    <h2 class="font-semibold" id="currentUser">User</h2>
+                    <p class="text-xs text-gray-400">ID: <span id="userId" class="font-mono">-</span></p>
+                </div>
+            </div>
+            
+            <div class="flex items-center space-x-2">
+                <button id="copyIdBtn" class="p-2 hover:bg-gray-700 rounded-lg transition" title="ID nusxalash">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+                    </svg>
+                </button>
+                <button id="logoutBtn" class="p-2 hover:bg-gray-700 rounded-lg transition text-red-400" title="Chiqish">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="flex-1 flex flex-col md:flex-row">
+            <!-- Contacts Sidebar -->
+            <div class="w-full md:w-80 bg-gray-800 border-r border-gray-700 flex flex-col">
+                <div class="p-4 border-b border-gray-700">
+                    <div class="relative">
+                        <input 
+                            type="text" 
+                            id="connectInput" 
+                            placeholder="Do'st ID sini kiriting..."
+                            class="w-full p-3 bg-gray-700/50 border border-gray-600 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:border-purple-500 pr-12"
+                        >
+                        <button 
+                            id="connectBtn"
+                            class="absolute right-2 top-1/2 -translate-y-1/2 p-2 hover:bg-gray-600 rounded-lg transition"
+                        >
+                            <svg class="w-5 h-5 text-purple-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="flex-1 overflow-y-auto">
+                    <div id="contactsList" class="p-2">
+                        <div class="text-center py-8 text-gray-500">
+                            <svg class="w-16 h-16 mx-auto mb-3 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                            </svg>
+                            <p class="text-sm">Do'stlaringiz ID sini qo'shing</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chat Area -->
+            <div class="flex-1 flex flex-col bg-gray-900">
+                <!-- Active Chat Header -->
+                <div id="activeChatHeader" class="hidden bg-gray-800 border-b border-gray-700 px-6 py-4">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center space-x-3">
+                            <div class="w-10 h-10 bg-gradient-to-br from-green-500 to-teal-500 rounded-full flex items-center justify-center font-bold">
+                                <span id="chatAvatar">?</span>
+                            </div>
+                            <div>
+                                <h3 class="font-semibold" id="chatName">-</h3>
+                                <p class="text-xs text-green-400" id="chatStatus">Online</p>
+                            </div>
+                        </div>
+                        
+                        <button id="deleteChat" class="p-2 hover:bg-gray-700 rounded-lg transition text-red-400">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Messages Area -->
+                <div id="messagesArea" class="flex-1 overflow-y-auto p-6">
+                    <div class="flex items-center justify-center h-full text-gray-500">
+                        <div class="text-center">
+                            <svg class="w-24 h-24 mx-auto mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path>
+                            </svg>
+                            <p class="text-lg mb-2">Xabarlar yo'q</p>
+                            <p class="text-sm">Do'stingiz bilan suhbat boshlang</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Message Input -->
+                <div id="messageInputArea" class="hidden border-t border-gray-700 p-4 bg-gray-800">
+                    <div class="flex space-x-3">
+                        <input 
+                            type="text" 
+                            id="messageInput" 
+                            placeholder="Xabar yozing..."
+                            class="flex-1 p-3 bg-gray-700/50 border border-gray-600 rounded-lg text-white placeholder-gray-400 focus:outline-none focus:border-purple-500"
+                        >
+                        <button 
+                            id="sendBtn"
+                            class="px-6 py-3 bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 rounded-lg font-semibold transition-all transform hover:scale-105 active:scale-95"
+                        >
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path>
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Notification Toast -->
+    <div id="toast" class="fixed top-4 right-4 bg-gray-800 text-white px-6 py-3 rounded-lg shadow-lg hidden transition-all transform translate-x-full">
+        <p id="toastMessage"></p>
+    </div>
+
+    <script>
+        // Global variables
+        let peer = null;
+        let connections = {};
+        let currentChat = null;
+        let messages = {};
+        let pendingMessages = {};
+        let userData = {
+            nickname: '',
+            id: ''
+        };
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            // Check if user already logged in
+            const savedUser = localStorage.getItem('userData');
+            if (savedUser) {
+                userData = JSON.parse(savedUser);
+                initializeChat();
+            }
+
+            // Login
+            document.getElementById('loginBtn').addEventListener('click', login);
+            document.getElementById('nicknameInput').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') login();
+            });
+
+            // Chat actions
+            document.getElementById('connectBtn').addEventListener('click', connectToPeer);
+            document.getElementById('connectInput').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') connectToPeer();
+            });
+
+            document.getElementById('sendBtn').addEventListener('click', sendMessage);
+            document.getElementById('messageInput').addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') sendMessage();
+            });
+
+            document.getElementById('copyIdBtn').addEventListener('click', copyId);
+            document.getElementById('logoutBtn').addEventListener('click', logout);
+            document.getElementById('deleteChat').addEventListener('click', deleteCurrentChat);
+        });
+
+        function login() {
+            const nickname = document.getElementById('nicknameInput').value.trim();
+            if (!nickname) {
+                showToast('Iltimos, nickname kiriting!', 'error');
+                return;
+            }
+
+            userData.nickname = nickname;
+            localStorage.setItem('userData', JSON.stringify(userData));
+            initializeChat();
+        }
+
+        function initializeChat() {
+            document.getElementById('loginScreen').classList.add('hidden');
+            document.getElementById('chatScreen').classList.remove('hidden');
+            
+            document.getElementById('currentUser').textContent = userData.nickname;
+            document.getElementById('userAvatar').textContent = userData.nickname[0].toUpperCase();
+
+            // Initialize PeerJS
+            peer = new Peer({
+                config: {
+                    'iceServers': [
+                        { urls: 'stun:stun.l.google.com:19302' },
+                        { urls: 'stun:stun1.l.google.com:19302' }
+                    ]
+                }
+            });
+
+            peer.on('open', (id) => {
+                userData.id = id;
+                document.getElementById('userId').textContent = id;
+                localStorage.setItem('userData', JSON.stringify(userData));
+                pendingMessages = JSON.parse(localStorage.getItem('pendingMessages') || '{}');
+                loadSavedChats();
+                showToast('Muvaffaqiyatli kirildi!', 'success');
+            });
+
+            peer.on('connection', (conn) => {
+                setupConnection(conn);
+            });
+
+            peer.on('error', (err) => {
+                console.error('PeerJS error:', err);
+                showToast('Xatolik yuz berdi: ' + err.type, 'error');
+            });
+        }
+
+        function connectToPeer() {
+            const peerId = document.getElementById('connectInput').value.trim();
+            if (!peerId) {
+                showToast('Iltimos, do\'st ID sini kiriting!', 'error');
+                return;
+            }
+
+            if (peerId === userData.id) {
+                showToast('O\'zingiz bilan bog\'lana olmaysiz!', 'error');
+                return;
+            }
+
+            if (connections[peerId]) {
+                showToast('Allaqachon ulangan!', 'info');
+                return;
+            }
+
+            const conn = peer.connect(peerId);
+            setupConnection(conn);
+            document.getElementById('connectInput').value = '';
+        }
+
+        function setupConnection(conn) {
+            conn.on('open', () => {
+                connections[conn.peer] = conn;
+                
+                // Send introduction
+                conn.send({
+                    type: 'introduction',
+                    nickname: userData.nickname,
+                    id: userData.id
+                });
+
+                // Save connection
+                saveConnection(conn.peer, conn.metadata?.nickname || 'Unknown');
+                addContactToList(conn.peer, conn.metadata?.nickname || 'Unknown', true);
+                
+                showToast('Ulandi!', 'success');
+
+                // Send pending messages
+                if (pendingMessages[conn.peer]) {
+                    pendingMessages[conn.peer].forEach(text => {
+                        conn.send({
+                            type: 'message',
+                            text: text
+                        });
+                    });
+                    delete pendingMessages[conn.peer];
+                    localStorage.setItem('pendingMessages', JSON.stringify(pendingMessages));
+                }
+            });
+
+            conn.on('data', (data) => {
+                handleReceivedData(conn.peer, data);
+            });
+
+            conn.on('close', () => {
+                updateContactStatus(conn.peer, false);
+                delete connections[conn.peer];
+            });
+
+            conn.on('error', (err) => {
+                console.error('Connection error:', err);
+                showToast('Ulanish xatosi!', 'error');
+            });
+        }
+
+        function handleReceivedData(peerId, data) {
+            if (data.type === 'introduction') {
+                // Update contact name
+                updateContactName(peerId, data.nickname);
+                saveConnection(peerId, data.nickname);
+                
+                // Send back introduction if not sent yet
+                if (connections[peerId]) {
+                    connections[peerId].send({
+                        type: 'introduction',
+                        nickname: userData.nickname,
+                        id: userData.id
+                    });
+                }
+            } else if (data.type === 'message') {
+                receiveMessage(peerId, data.text);
+            }
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const text = input.value.trim();
+            
+            if (!text || !currentChat) {
+                if (!text) showToast('Xabar bo\'sh bo\'lmasligi kerak!', 'error');
+                return;
+            }
+
+            // Add to UI
+            addMessageToUI(text, true);
+            
+            // Save message
+            saveMessage(currentChat, text, true);
+            
+            if (connections[currentChat]) {
+                // Send message
+                connections[currentChat].send({
+                    type: 'message',
+                    text: text
+                });
+            } else {
+                // Queue message
+                if (!pendingMessages[currentChat]) pendingMessages[currentChat] = [];
+                pendingMessages[currentChat].push(text);
+                localStorage.setItem('pendingMessages', JSON.stringify(pendingMessages));
+                showToast('Do\'stingiz offline. Xabar keyin yuboriladi!', 'info');
+                
+                // Attempt to reconnect
+                const conn = peer.connect(currentChat);
+                setupConnection(conn);
+            }
+            
+            input.value = '';
+        }
+
+        function receiveMessage(peerId, text) {
+            // Save message
+            saveMessage(peerId, text, false);
+            
+            // Update UI if this chat is active
+            if (currentChat === peerId) {
+                addMessageToUI(text, false);
+            } else {
+                // Show notification badge
+                const contact = document.querySelector(`[data-peer-id="${peerId}"]`);
+                if (contact) {
+                    let badge = contact.querySelector('.badge');
+                    if (!badge) {
+                        badge = document.createElement('span');
+                        badge.className = 'badge bg-purple-500 text-white text-xs rounded-full px-2 py-1';
+                        contact.querySelector('.flex').appendChild(badge);
+                    }
+                    badge.textContent = (parseInt(badge.textContent || 0) + 1).toString();
+                }
+                
+                showToast('Yangi xabar keldi!', 'info');
+            }
+        }
+
+        function addMessageToUI(text, isSent) {
+            const messagesArea = document.getElementById('messagesArea');
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `chat-message flex ${isSent ? 'justify-end' : 'justify-start'} mb-4`;
+            
+            const time = new Date().toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' });
+            
+            messageDiv.innerHTML = `
+                <div class="max-w-xs lg:max-w-md">
+                    <div class="${isSent ? 'bg-gradient-to-r from-purple-600 to-blue-600' : 'bg-gray-700'} px-4 py-2 rounded-lg">
+                        <p class="text-white">${escapeHtml(text)}</p>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-1 ${isSent ? 'text-right' : 'text-left'}">${time}</p>
+                </div>
+            `;
+            
+            messagesArea.appendChild(messageDiv);
+            messagesArea.scrollTop = messagesArea.scrollHeight;
+        }
+
+        function openChat(peerId) {
+            currentChat = peerId;
+            
+            // Show chat UI
+            document.getElementById('activeChatHeader').classList.remove('hidden');
+            document.getElementById('messageInputArea').classList.remove('hidden');
+            
+            // Update header
+            const savedChats = JSON.parse(localStorage.getItem('savedChats') || '{}');
+            const chatName = savedChats[peerId]?.nickname || 'Unknown';
+            document.getElementById('chatName').textContent = chatName;
+            document.getElementById('chatAvatar').textContent = chatName[0].toUpperCase();
+            document.getElementById('chatStatus').textContent = connections[peerId] ? 'Online' : 'Offline';
+            
+            // Load messages
+            loadMessages(peerId);
+            
+            // Clear notification badge
+            const contact = document.querySelector(`[data-peer-id="${peerId}"]`);
+            if (contact) {
+                const badge = contact.querySelector('.badge');
+                if (badge) badge.remove();
+            }
+            
+            // Highlight active contact
+            document.querySelectorAll('.contact-item').forEach(item => {
+                item.classList.remove('bg-gray-700/50');
+            });
+            if (contact) {
+                contact.classList.add('bg-gray-700/50');
+            }
+        }
+
+        function loadMessages(peerId) {
+            const messagesArea = document.getElementById('messagesArea');
+            messagesArea.innerHTML = '';
+            
+            const chatMessages = messages[peerId] || [];
+            
+            if (chatMessages.length === 0) {
+                messagesArea.innerHTML = `
+                    <div class="flex items-center justify-center h-full text-gray-500">
+                        <div class="text-center">
+                            <svg class="w-24 h-24 mx-auto mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path>
+                            </svg>
+                            <p class="text-lg mb-2">Xabarlar yo'q</p>
+                            <p class="text-sm">Suhbat boshlang</p>
+                        </div>
+                    </div>
+                `;
+            } else {
+                chatMessages.forEach(msg => {
+                    addMessageToUI(msg.text, msg.isSent);
+                });
+            }
+        }
+
+        function saveMessage(peerId, text, isSent) {
+            if (!messages[peerId]) {
+                messages[peerId] = [];
+            }
+            
+            messages[peerId].push({
+                text: text,
+                isSent: isSent,
+                timestamp: Date.now()
+            });
+            
+            // Save to localStorage
+            localStorage.setItem('messages', JSON.stringify(messages));
+        }
+
+        function saveConnection(peerId, nickname) {
+            const savedChats = JSON.parse(localStorage.getItem('savedChats') || '{}');
+            savedChats[peerId] = {
+                nickname: nickname,
+                lastSeen: Date.now()
+            };
+            localStorage.setItem('savedChats', JSON.stringify(savedChats));
+        }
+
+        function loadSavedChats() {
+            const savedChats = JSON.parse(localStorage.getItem('savedChats') || '{}');
+            const savedMessages = JSON.parse(localStorage.getItem('messages') || '{}');
+            
+            messages = savedMessages;
+            
+            Object.keys(savedChats).forEach(peerId => {
+                addContactToList(peerId, savedChats[peerId].nickname, false);
+            });
+        }
+
+        function addContactToList(peerId, nickname, isOnline) {
+            const contactsList = document.getElementById('contactsList');
+            
+            // Check if contact already exists
+            if (document.querySelector(`[data-peer-id="${peerId}"]`)) {
+                updateContactStatus(peerId, isOnline);
+                return;
+            }
+            
+            // Clear empty state if needed
+            if (contactsList.querySelector('.text-center')) {
+                contactsList.innerHTML = '';
+            }
+            
+            const contactDiv = document.createElement('div');
+            contactDiv.className = 'contact-item p-3 hover:bg-gray-700/50 rounded-lg cursor-pointer transition mb-2';
+            contactDiv.setAttribute('data-peer-id', peerId);
+            
+            contactDiv.innerHTML = `
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center space-x-3">
+                        <div class="relative">
+                            <div class="w-10 h-10 bg-gradient-to-br from-green-500 to-teal-500 rounded-full flex items-center justify-center font-bold">
+                                ${nickname[0].toUpperCase()}
+                            </div>
+                            <span class="status-dot absolute bottom-0 right-0 w-3 h-3 ${isOnline ? 'bg-green-500' : 'bg-gray-500'} border-2 border-gray-800 rounded-full"></span>
+                        </div>
+                        <div>
+                            <p class="font-semibold">${escapeHtml(nickname)}</p>
+                            <p class="text-xs text-gray-400">${isOnline ? 'Online' : 'Offline'}</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            contactDiv.addEventListener('click', () => openChat(peerId));
+            contactsList.appendChild(contactDiv);
+        }
+
+        function updateContactStatus(peerId, isOnline) {
+            const contact = document.querySelector(`[data-peer-id="${peerId}"]`);
+            if (contact) {
+                const statusDot = contact.querySelector('.status-dot');
+                const statusText = contact.querySelector('.text-gray-400');
+                
+                if (statusDot) {
+                    statusDot.className = `status-dot absolute bottom-0 right-0 w-3 h-3 ${isOnline ? 'bg-green-500' : 'bg-gray-500'} border-2 border-gray-800 rounded-full`;
+                }
+                
+                if (statusText) {
+                    statusText.textContent = isOnline ? 'Online' : 'Offline';
+                }
+            }
+            
+            // Update active chat header if needed
+            if (currentChat === peerId) {
+                document.getElementById('chatStatus').textContent = isOnline ? 'Online' : 'Offline';
+            }
+        }
+
+        function updateContactName(peerId, nickname) {
+            const contact = document.querySelector(`[data-peer-id="${peerId}"]`);
+            if (contact) {
+                const nameEl = contact.querySelector('.font-semibold');
+                const avatarEl = contact.querySelector('.w-10.h-10');
+                
+                if (nameEl) nameEl.textContent = nickname;
+                if (avatarEl) avatarEl.textContent = nickname[0].toUpperCase();
+            }
+        }
+
+        function deleteCurrentChat() {
+            if (!currentChat) return;
+            
+            if (confirm('Bu chatni o\'chirmoqchimisiz?')) {
+                // Remove from saved chats
+                const savedChats = JSON.parse(localStorage.getItem('savedChats') || '{}');
+                delete savedChats[currentChat];
+                localStorage.setItem('savedChats', JSON.stringify(savedChats));
+                
+                // Remove messages
+                delete messages[currentChat];
+                localStorage.setItem('messages', JSON.stringify(messages));
+                
+                // Remove pending
+                delete pendingMessages[currentChat];
+                localStorage.setItem('pendingMessages', JSON.stringify(pendingMessages));
+                
+                // Close connection
+                if (connections[currentChat]) {
+                    connections[currentChat].close();
+                    delete connections[currentChat];
+                }
+                
+                // Remove from UI
+                const contact = document.querySelector(`[data-peer-id="${currentChat}"]`);
+                if (contact) contact.remove();
+                
+                // Reset chat area
+                currentChat = null;
+                document.getElementById('activeChatHeader').classList.add('hidden');
+                document.getElementById('messageInputArea').classList.add('hidden');
+                document.getElementById('messagesArea').innerHTML = `
+                    <div class="flex items-center justify-center h-full text-gray-500">
+                        <div class="text-center">
+                            <svg class="w-24 h-24 mx-auto mb-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path>
+                            </svg>
+                            <p class="text-lg mb-2">Xabarlar yo'q</p>
+                            <p class="text-sm">Do'stingiz bilan suhbat boshlang</p>
+                        </div>
+                    </div>
+                `;
+                
+                // Check if contacts list is empty
+                const contactsList = document.getElementById('contactsList');
+                if (contactsList.children.length === 0) {
+                    contactsList.innerHTML = `
+                        <div class="text-center py-8 text-gray-500">
+                            <svg class="w-16 h-16 mx-auto mb-3 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                            </svg>
+                            <p class="text-sm">Do'stlaringiz ID sini qo'shing</p>
+                        </div>
+                    `;
+                }
+                
+                showToast('Chat o\'chirildi!', 'success');
+            }
+        }
+
+        function copyId() {
+            const id = userData.id;
+            if (!id) return;
+            
+            navigator.clipboard.writeText(id).then(() => {
+                showToast('ID nusxalandi!', 'success');
+            }).catch(() => {
+                showToast('Nusxalashda xato!', 'error');
+            });
+        }
+
+        function logout() {
+            if (confirm('Chiqmoqchimisiz?')) {
+                // Close all connections
+                Object.values(connections).forEach(conn => conn.close());
+                
+                // Destroy peer
+                if (peer) peer.destroy();
+                
+                // Clear localStorage
+                localStorage.removeItem('userData');
+                
+                // Reload page
+                location.reload();
+            }
+        }
+
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toast');
+            const toastMessage = document.getElementById('toastMessage');
+            
+            toastMessage.textContent = message;
+            
+            // Set color based on type
+            toast.className = 'fixed top-4 right-4 px-6 py-3 rounded-lg shadow-lg transition-all transform';
+            
+            if (type === 'success') {
+                toast.classList.add('bg-green-600');
+            } else if (type === 'error') {
+                toast.classList.add('bg-red-600');
+            } else {
+                toast.classList.add('bg-gray-800');
+            }
+            
+            // Show toast
+            toast.classList.remove('hidden', 'translate-x-full');
+            
+            // Hide after 3 seconds
+            setTimeout(() => {
+                toast.classList.add('translate-x-full');
+                setTimeout(() => {
+                    toast.classList.add('hidden');
+                }, 300);
+            }, 3000);
+        }
+
+        function escapeHtml(text) {
+            const map = {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#039;'
+            };
+            return text.replace(/[&<>"']/g, m => map[m]);
+        }
+    </script>
+</body>
+</html>
